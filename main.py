@@ -1,8 +1,8 @@
 """Meme Trigger — Qt app entry point.
 
-Session 1 scope: load + validate config, start the camera worker thread, and
-show a live preview window. Detection, gesture manager, and overlay wiring
-arrive in later sessions.
+Loads + validates config, starts the camera worker thread, shows a live
+preview window, and runs raw detections through the gesture manager's
+debounce state machine. Overlay wiring arrives in Session 5.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import QApplication, QLabel
 
 from camera import FRAME_HEIGHT, FRAME_WIDTH, CameraWorker
 from config import load_config
+from gesture_manager import GestureManager
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,9 @@ def main() -> int:
     app = QApplication(sys.argv)
     preview = PreviewWindow()
     worker = CameraWorker()
+    gesture_manager = GestureManager()
     worker.frame_ready.connect(preview.show_frame)
+    worker.detections.connect(gesture_manager.process)
     worker.error.connect(lambda message: logger.error("%s", message))
     app.aboutToQuit.connect(worker.stop)
 

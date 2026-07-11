@@ -3,8 +3,8 @@
 > Claude Code: update this at the END of every session. Keep entries short and factual.
 
 ## Current status
-- **Phase:** Session 3 complete
-- **Next step:** Session 4 — `gesture_manager.py` state machine (N-frame stability debounce, edge-triggered, hand > face priority, single `event_triggered` signal)
+- **Phase:** Session 4 complete
+- **Next step:** Session 5 — `overlay.py`: frameless always-on-top overlay, fade in/hold/fade out, wired to `gesture_manager.event_triggered` + config lookup
 
 ## Decisions log
 | # | Decision | Why |
@@ -100,6 +100,27 @@
 
 **Next step:**
 - Session 4 — `gesture_manager.py`: per-event state machine (N=5 stable frames to fire, edge-triggered once, re-arm after N absent frames), hand > face priority, single `event_triggered(event, confidence)` signal
+
+### Session 4 — Gesture Manager (2026-07-11)
+**Done:**
+- `gesture_manager.py`: `GestureManager(QObject)` — single-candidate debounce state machine. Treats `detections[0]` as the frame's event (camera worker already orders hands before faces and each detector returns at most one result, so list order alone encodes the full priority rule — no separate priority logic needed here)
+- Tracks a stability counter (fires once `stable_count >= N=5`) and an absence counter for the currently-armed event (re-arms, allowing a refire, once `absent_count >= N=5`); emits `event_triggered(event, confidence)` and logs `"TRIGGERED <event> conf=<x>"`
+- `main.py`: instantiates `GestureManager`, connects `worker.detections` → `gesture_manager.process`
+
+**Works / verified:**
+- Synthetic smoke test (no camera) covering all DoD scenarios: holding an event 8 frames fires exactly once; sub-threshold flicker never fires; brief absence (2 frames, < N) does not re-arm/retrigger; long absence (5 frames, >= N) re-arms and refires on reappearance; simultaneous hand+face detections in one frame → hand wins
+- Full pipeline import (`python -c "import main"`) succeeds with the manager wired in
+- NOT yet verified: live webcam run — holding a real smile/gesture for ~5 seconds and confirming exactly one `TRIGGERED` log line (requires user at the camera)
+
+**Known issues:**
+- None new. Heuristic threshold tuning (from Sessions 2–3) still outstanding, to be done during a live test pass
+
+**Decisions made:**
+- Single global candidate/armed-event tracking (not one state machine per event) — sufficient because the camera worker already emits at most one priority-selected event per frame, so only one event can ever be "current" at a time; simpler than per-event tracking with an equivalent result
+- Priority is enforced implicitly by consuming `detections[0]`, not by re-deriving hand/face priority inside `gesture_manager` — avoids duplicating logic that already lives in `camera.py`'s emit order
+
+**Next step:**
+- Session 5 — `overlay.py`: frameless always-on-top translucent overlay, PNG/JPG via QPixmap and GIF via QMovie, fade in → hold 2s → fade out, new event before timeout replaces cleanly; wire `gesture_manager.event_triggered` → overlay with meme path looked up from config
 
 <!-- Template for each session:
 
