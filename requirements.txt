@@ -1,0 +1,8 @@
+# mediapipe pinned to 0.10.21: later 0.10.x builds (0.10.26+) removed the
+# legacy mp.solutions API this project depends on.
+mediapipe==0.10.21
+# mediapipe 0.10.21 requires numpy<2; opencv 4.10 is the matching build.
+opencv-python==4.10.0.84
+opencv-contrib-python==4.10.0.84
+numpy<2
+PyQt6
