@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 
 import cv2
 import mediapipe as mp
@@ -39,11 +40,17 @@ LIP_TOP, LIP_BOTTOM = 13, 14               # inner lip centre (upper / lower)
 LEFT_BROW, RIGHT_BROW = 105, 334           # eyebrow centres
 LEFT_EYE_TOP, RIGHT_EYE_TOP = 159, 386     # upper eyelids
 
-# Thresholds, all normalized by inter-ocular distance. Untuned against a real
-# face — starting points; adjust after live testing (see progress.md).
+# Thresholds, all normalized by inter-ocular distance. Anthropometric starting
+# points; tune against DEBUG measurement logs from a live run (`--debug`).
+# Brow-to-eyelid gap is ~0.17-0.20 neutral and ~0.28-0.33 raised on a real face
+# (wide "shocked" eyes lift the eyelid toward the brow, shrinking the gap), so
+# the threshold must sit inside that band — the original 0.42 was unreachable.
 SMILE_LIFT_MIN = 0.04    # corner lift above lip centre to count as a smile
-MOUTH_OPEN_MIN = 0.30    # inner-lip vertical gap to count as an open mouth
-BROW_RAISE_MIN = 0.42    # brow -> eyelid gap to count as raised eyebrows
+MOUTH_OPEN_MIN = 0.25    # inner-lip vertical gap to count as an open mouth
+BROW_RAISE_MIN = 0.25    # brow -> eyelid gap to count as raised eyebrows
+
+# Throttle for the per-frame DEBUG measurement log.
+_METRICS_LOG_INTERVAL_S = 1.0
 
 # Confidence saturates this far past the threshold (a fully clear expression).
 _CONF_SPAN = 0.10
@@ -59,8 +66,8 @@ def _confidence(value: float, threshold: float) -> float:
     return max(0.0, min(1.0, (value - threshold) / _CONF_SPAN))
 
 
-def _classify(pts: np.ndarray) -> tuple[str, float] | None:
-    """Map facial geometry to a single expression + confidence, or None."""
+def _measurements(pts: np.ndarray) -> tuple[float, float, float] | None:
+    """Return (corner_lift, mouth_open, brow_raise) normalized by inter-ocular distance."""
     scale = _dist(pts[LEFT_EYE_OUTER], pts[RIGHT_EYE_OUTER])
     if scale <= 0:
         return None
@@ -76,6 +83,15 @@ def _classify(pts: np.ndarray) -> tuple[str, float] | None:
         _dist(pts[LEFT_BROW], pts[LEFT_EYE_TOP])
         + _dist(pts[RIGHT_BROW], pts[RIGHT_EYE_TOP])
     ) / (2.0 * scale)
+    return corner_lift, mouth_open, brow_raise
+
+
+def _classify(pts: np.ndarray) -> tuple[str, float] | None:
+    """Map facial geometry to a single expression + confidence, or None."""
+    measured = _measurements(pts)
+    if measured is None:
+        return None
+    corner_lift, mouth_open, brow_raise = measured
 
     # SURPRISE is checked first: its two-signal test (open mouth + raised brows)
     # is more specific than the single-signal smile test.
@@ -105,6 +121,7 @@ class FaceDetector:
             min_detection_confidence=min_detection_confidence,
             min_tracking_confidence=min_tracking_confidence,
         )
+        self._last_metrics_log = 0.0
 
     def detect(self, frame_bgr: np.ndarray) -> list[tuple[str, float]]:
         """Return [(expression, confidence)] for the detected face, or [] if none."""
@@ -119,10 +136,30 @@ class FaceDetector:
             [(lm.x * width, lm.y * height) for lm in landmarks], dtype=np.float32
         )
 
+        self._log_metrics(pts)
         result = _classify(pts)
         if result is None:
             return []
         return [result]
+
+    def _log_metrics(self, pts: np.ndarray) -> None:
+        """DEBUG-log raw measurements (throttled) so thresholds can be tuned live."""
+        if not logger.isEnabledFor(logging.DEBUG):
+            return
+        now = time.monotonic()
+        if now - self._last_metrics_log < _METRICS_LOG_INTERVAL_S:
+            return
+        measured = _measurements(pts)
+        if measured is None:
+            return
+        corner_lift, mouth_open, brow_raise = measured
+        logger.debug(
+            "face metrics: corner_lift=%.3f (SMILE>%.2f) mouth_open=%.3f (>%.2f) "
+            "brow_raise=%.3f (>%.2f for SURPRISE)",
+            corner_lift, SMILE_LIFT_MIN, mouth_open, MOUTH_OPEN_MIN,
+            brow_raise, BROW_RAISE_MIN,
+        )
+        self._last_metrics_log = now
 
     def close(self) -> None:
         """Release MediaPipe resources. Call from the thread that created it."""

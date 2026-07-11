@@ -25,7 +25,7 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
-from events import OK_SIGN, OPEN_PALM, PEACE, THUMBS_UP
+from events import CALL_ME, OK_SIGN, OPEN_PALM, PEACE, POINT_UP, THUMBS_UP
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,11 @@ def _thumb_points_up(pts: np.ndarray) -> bool:
     return pts[THUMB_TIP][1] < pts[WRIST][1] and pts[THUMB_TIP][1] < pts[INDEX_MCP][1]
 
 
+def _index_points_up(pts: np.ndarray) -> bool:
+    """True when the index tip is above both the wrist and its own knuckle."""
+    return pts[INDEX_TIP][1] < pts[WRIST][1] and pts[INDEX_TIP][1] < pts[INDEX_MCP][1]
+
+
 def _hand_scale(pts: np.ndarray) -> float:
     """Reference length (wrist -> middle-finger knuckle) for scale-free thresholds."""
     return _dist(pts[WRIST], pts[MIDDLE_MCP])
@@ -79,13 +84,19 @@ def _classify(pts: np.ndarray) -> str | None:
     pinched = scale > 0 and _dist(pts[THUMB_TIP], pts[INDEX_TIP]) < OK_PINCH_RATIO * scale
 
     # Priority order matters: OK_SIGN first (its pinch curls the index, so it
-    # can't collide with PEACE/OPEN_PALM), then most-to-least fingers.
+    # can't collide with PEACE/OPEN_PALM), then most-to-least fingers. Each
+    # remaining pattern requires a distinct extended-finger set, so order among
+    # them is not load-bearing.
     if pinched and middle and ring and pinky:
         return OK_SIGN
     if thumb and index and middle and ring and pinky:
         return OPEN_PALM
     if index and middle and not ring and not pinky:
         return PEACE
+    if index and _index_points_up(pts) and not middle and not ring and not pinky and not pinched:
+        return POINT_UP
+    if thumb and pinky and not (index or middle or ring):
+        return CALL_ME
     if thumb and _thumb_points_up(pts) and not (index or middle or ring or pinky):
         return THUMBS_UP
     return None

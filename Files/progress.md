@@ -122,6 +122,35 @@
 **Next step:**
 - Session 5 — `overlay.py`: frameless always-on-top translucent overlay, PNG/JPG via QPixmap and GIF via QMovie, fade in → hold 2s → fade out, new event before timeout replaces cleanly; wire `gesture_manager.event_triggered` → overlay with meme path looked up from config
 
+### Interim — Real meme mapping + 2 new gestures (2026-07-12, user-directed)
+**Done:**
+- User added 8 real meme files to `memes/`; `config.json` now maps all of them (content-matched: each meme is triggered by the gesture/expression it depicts where one exists)
+- Two new hand gestures added at user request (all 6 original events were taken): `POINT_UP` ☝️ (index extended + pointing up, others curled, not pinched) → "Dei Thambeyy!" meme; `CALL_ME` 🤙 (thumb + pinky extended, index/middle/ring curled) → `frd.jpg`
+- `events.py`: POINT_UP, CALL_ME constants added to HAND_EVENTS; `hand_detector.py`: `_index_points_up()` helper + two classifier branches (distinct extended-finger sets — no collision with existing four)
+- Renamed the Kamal Haasan meme file: original name contained emoji, which raises `UnicodeEncodeError` when printed/logged to the cp1252 Windows console
+
+**Works / verified:**
+- Synthetic-pose smoke test: POINT_UP, CALL_ME, all four original gestures (regression), fist→None, and index-pointing-DOWN→None (direction guard) — all pass
+- `load_config()` returns 8/8 valid mappings; `import main` succeeds
+- NOT yet verified: live webcam test of any gesture (still outstanding from Sessions 2–5)
+
+**Done (continued — SURPRISE fix):**
+- Live testing revealed SURPRISE never fires: `BROW_RAISE_MIN = 0.42` was anthropometrically unreachable (brow→eyelid gap normalized by inter-ocular distance is ~0.17-0.20 neutral, ~0.28-0.33 fully raised; wide shocked eyes lift the eyelid toward the brow, shrinking the gap further)
+- Retuned: `BROW_RAISE_MIN` 0.42 → 0.25, `MOUTH_OPEN_MIN` 0.30 → 0.25 (`face_detector.py`)
+- Added throttled (1/s) DEBUG log of raw face measurements (`corner_lift`/`mouth_open`/`brow_raise` vs. thresholds) and a `--debug` flag in `main.py` to enable it — evidence-based tuning against the user's real face instead of guessing
+- Synthetic-pose test with realistic geometry: neutral→None, shocked (brow 0.28, mouth 0.30)→SURPRISE, smile→SMILE, laughing open-mouth smile→SMILE not SURPRISE, talking (open mouth, neutral brows)→None — all pass
+
+**Known issues:**
+- New heuristic thresholds untuned against a real hand, same as the original four
+- Retuned face thresholds are anthropometric estimates; confirm with `python main.py --debug` measurement logs on a real face
+
+**Decisions made:**
+- Meme filenames must be console-safe (no emoji) — Windows console is cp1252; logging a path with emoji raises UnicodeEncodeError
+- Face thresholds must sit inside the anthropometrically reachable band; verify with `--debug` measurement logs, not guesses
+
+**Next step:**
+- Session 6 unchanged — Polish + README + Ship; live test pass now covers 8 events
+
 ### Session 5 — Overlay Window (2026-07-12)
 **Done:**
 - `overlay.py`: `MemeOverlay(QWidget)` — frameless, always-on-top (`FramelessWindowHint | WindowStaysOnTopHint | Tool`), `WA_TranslucentBackground`, `WA_ShowWithoutActivating` (never steals focus). A single child `QLabel` holds the media

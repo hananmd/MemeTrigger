@@ -41,7 +41,7 @@ class PreviewWindow(QLabel):
 
 def main() -> int:
     logging.basicConfig(
-        level=logging.INFO,
+        level=logging.DEBUG if "--debug" in sys.argv[1:] else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
