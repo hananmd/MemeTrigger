@@ -3,8 +3,8 @@
 > Claude Code: update this at the END of every session. Keep entries short and factual.
 
 ## Current status
-- **Phase:** Session 4 complete
-- **Next step:** Session 5 — `overlay.py`: frameless always-on-top overlay, fade in/hold/fade out, wired to `gesture_manager.event_triggered` + config lookup
+- **Phase:** Session 5 complete
+- **Next step:** Session 6 — Polish + README + Ship: logging pass, graceful shutdown, edge cases (no webcam, empty config, all memes missing), README (install/add memes/run/architecture/Windows caveat), final manual test pass, tag v0.1
 
 ## Decisions log
 | # | Decision | Why |
@@ -121,6 +121,31 @@
 
 **Next step:**
 - Session 5 — `overlay.py`: frameless always-on-top translucent overlay, PNG/JPG via QPixmap and GIF via QMovie, fade in → hold 2s → fade out, new event before timeout replaces cleanly; wire `gesture_manager.event_triggered` → overlay with meme path looked up from config
+
+### Session 5 — Overlay Window (2026-07-12)
+**Done:**
+- `overlay.py`: `MemeOverlay(QWidget)` — frameless, always-on-top (`FramelessWindowHint | WindowStaysOnTopHint | Tool`), `WA_TranslucentBackground`, `WA_ShowWithoutActivating` (never steals focus). A single child `QLabel` holds the media
+- Stills (PNG/JPG) load via `QPixmap`; GIFs via `QMovie` (dispatched on `.gif` suffix). Both guard invalid/unreadable files (warn, show nothing). GIF frame size read via `jumpToFrame(0)` + `currentPixmap().size()`; window/label sized to the media and centered on the active screen
+- Fade in → hold 2s → fade out via ONE reusable `QPropertyAnimation` on a `QGraphicsOpacityEffect` (on the label) + one single-shot hold `QTimer`. Sequence: fade-in finishes → start hold timer; hold fires → fade-out; fade-out finishes → hide + stop movie (`_fading_out` flag distinguishes the two fade directions on the shared animation's `finished`)
+- `show_meme(path)` calls `_reset()` first (stop animation, stop hold timer, stop+drop movie, clear label, opacity→0) so a new event mid-sequence replaces cleanly with no ghost windows or overlapping animations
+- `main.py`: keeps the `load_config()` dict, instantiates `MemeOverlay`, connects `gesture_manager.event_triggered` → `show_meme_for(event, conf)` which looks up the meme path from config (logs + ignores unmapped events), and shows the overlay
+
+**Works / verified:**
+- `import main` / `import overlay` succeed with everything wired
+- Offscreen behavioral test (`QT_QPA_PLATFORM=offscreen`) driving real PNGs: fade-in ramps opacity 0→1, holds at 1.0, fades to 0 and hides — full lifecycle confirmed. Replacing the meme mid-fade resets opacity to 0 and restarts on the new image within the SAME single window (no ghost window, no animation overlap)
+- NOT yet verified: live webcam → gesture → real meme popup (requires user at camera AND meme files present). GIF (`QMovie`) path not exercised with a real animated GIF yet
+
+**Known issues:**
+- `memes/` still holds only `.gitkeep`, so config currently resolves to 0 valid mappings — every trigger logs "no meme mapped" until the user drops real files matching `config.json`. Expected at this stage
+- Overlay always centers on screen; no per-meme positioning (out of scope for MVP)
+
+**Decisions made:** (added to Decisions log table above)
+- Opacity effect applied to the inner `QLabel`, not the top-level widget — avoids the known `QGraphicsOpacityEffect` + `WA_TranslucentBackground` conflict on a translucent top-level window
+- One shared fade animation with a `_fading_out` flag rather than two animation objects — simpler; the flag routes `finished` to either "start hold" or "hide"
+- `Qt.WindowType.Tool` + `WA_ShowWithoutActivating` so the overlay stays off the taskbar and never steals focus from the user's foreground app
+
+**Next step:**
+- Session 6 — Polish + README + Ship (see Current status / roadmap §Session 6)
 
 <!-- Template for each session:
 

@@ -1,8 +1,8 @@
 """Meme Trigger — Qt app entry point.
 
 Loads + validates config, starts the camera worker thread, shows a live
-preview window, and runs raw detections through the gesture manager's
-debounce state machine. Overlay wiring arrives in Session 5.
+preview window, runs raw detections through the gesture manager's debounce
+state machine, and pops the mapped meme overlay when an event fires.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import QApplication, QLabel
 from camera import FRAME_HEIGHT, FRAME_WIDTH, CameraWorker
 from config import load_config
 from gesture_manager import GestureManager
+from overlay import MemeOverlay
 
 logger = logging.getLogger(__name__)
 
@@ -44,14 +45,25 @@ def main() -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
-    load_config()
+    config = load_config()
 
     app = QApplication(sys.argv)
     preview = PreviewWindow()
     worker = CameraWorker()
     gesture_manager = GestureManager()
+    overlay = MemeOverlay()
+
+    def show_meme_for(event: str, confidence: float) -> None:
+        meme_path = config.get(event)
+        if meme_path is None:
+            logger.info("Event %s (conf=%.2f) has no meme mapped; ignoring.", event, confidence)
+            return
+        logger.info("Showing meme for %s (conf=%.2f): %s", event, confidence, meme_path)
+        overlay.show_meme(meme_path)
+
     worker.frame_ready.connect(preview.show_frame)
     worker.detections.connect(gesture_manager.process)
+    gesture_manager.event_triggered.connect(show_meme_for)
     worker.error.connect(lambda message: logger.error("%s", message))
     app.aboutToQuit.connect(worker.stop)
 
