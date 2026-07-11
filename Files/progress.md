@@ -3,8 +3,8 @@
 > Claude Code: update this at the END of every session. Keep entries short and factual.
 
 ## Current status
-- **Phase:** Session 1 complete
-- **Next step:** Session 2 — hand detection (MediaPipe Hands, gesture heuristics)
+- **Phase:** Session 2 complete
+- **Next step:** Session 3 — face expressions (MediaPipe Face Mesh: SMILE, SURPRISE)
 
 ## Decisions log
 | # | Decision | Why |
@@ -50,6 +50,31 @@
 
 **Next step:**
 - Session 2 — `hand_detector.py`: MediaPipe Hands, heuristics for THUMBS_UP / PEACE / OPEN_PALM / OK_SIGN, wire into camera worker, console-log detections
+
+### Session 2 — Hand Detection (2026-07-11)
+**Done:**
+- `hand_detector.py`: `HandDetector` wraps MediaPipe Hands (legacy API, one hand, `model_complexity=0`). Converts 21 landmarks to pixel coords; pure-geometry heuristics classify one gesture/frame and return `list[(event, confidence)]` (confidence = handedness score)
+- Heuristics: non-thumb finger extended when tip is farther from wrist than its PIP; thumb extended when tip farther from wrist than thumb MCP; OK_SIGN pinch = thumb-index tip gap < 0.35 × hand scale (wrist→middle MCP), so it's scale-independent
+- Priority classifier: OK_SIGN → OPEN_PALM → PEACE → THUMBS_UP (OK's pinch curls the index, so no collision with PEACE/OPEN_PALM)
+- `camera.py`: creates the detector inside `run()` (MediaPipe is single-thread), added `detections = pyqtSignal(list)`, emits detections per frame, closes detector in `finally`
+- Console logging via `_log_detections`: logs only on gesture change (legibility), NOT the debounce state machine — that's Session 4
+
+**Works / verified:**
+- Classifier smoke-tested against synthetic poses for all four gestures + fist(None) — all correct
+- Full pipeline imports; `HandDetector.detect()` on a blank frame returns `[]`; `CameraWorker.detections` signal present
+- NOT yet verified: live webcam gesture recognition (requires user in front of the camera). Run `python main.py`, perform each gesture, confirm it logs
+
+**Known issues:**
+- Heuristic thresholds (`OK_PINCH_RATIO`, finger-extension margins) are untuned against a real hand; may need adjustment after live testing
+- Gesture logs on every change with no stability debounce yet (flicker can double-log) — resolved in Session 4
+
+**Decisions made:**
+- Confidence = MediaPipe handedness classification score (honest, model-provided; no separate heuristic confidence)
+- `model_complexity=0` (lite hand model) to protect FPS; revisit if accuracy is poor
+- Landmark math kept local to `hand_detector.py` per the architecture rule (detectors own their heuristics; `utils` untouched)
+
+**Next step:**
+- Session 3 — `face_detector.py`: MediaPipe Face Mesh, SMILE + SURPRISE heuristics, same `(event, confidence)` interface, wire alongside hands; watch FPS
 
 <!-- Template for each session:
 
