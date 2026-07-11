@@ -3,8 +3,8 @@
 > Claude Code: update this at the END of every session. Keep entries short and factual.
 
 ## Current status
-- **Phase:** Session 2 complete
-- **Next step:** Session 3 — face expressions (MediaPipe Face Mesh: SMILE, SURPRISE)
+- **Phase:** Session 3 complete
+- **Next step:** Session 4 — `gesture_manager.py` state machine (N-frame stability debounce, edge-triggered, hand > face priority, single `event_triggered` signal)
 
 ## Decisions log
 | # | Decision | Why |
@@ -75,6 +75,31 @@
 
 **Next step:**
 - Session 3 — `face_detector.py`: MediaPipe Face Mesh, SMILE + SURPRISE heuristics, same `(event, confidence)` interface, wire alongside hands; watch FPS
+
+### Session 3 — Face Expressions (2026-07-11)
+**Done:**
+- `face_detector.py`: `FaceDetector` wraps MediaPipe Face Mesh (legacy API, one face, `refine_landmarks=False`). Converts 468 landmarks to pixel coords; pure-geometry heuristics classify one expression/frame and return `list[(event, confidence)]`
+- All measurements normalized by inter-ocular distance (outer eye corners 33↔263) so thresholds are scale/distance-independent
+- SMILE: mouth corners (61, 291) lift above the lip-centre line (mid of inner lips 13/14). SURPRISE: inner-lip vertical gap large AND eyebrows (105/334) raised far from upper eyelids (159/386) — two-signal test so a laughing open-mouth smile isn't read as surprise
+- Priority classifier: SURPRISE (two-signal, more specific) → SMILE. NEUTRAL never emitted
+- `camera.py`: creates `FaceDetector` in `run()` alongside hands; combined `detections = hands + face` (hands first so they win priority in Session 4); closes face detector in `finally`; legibility logger message made event-agnostic ("detected: …")
+
+**Works / verified:**
+- Classifier smoke-tested against synthetic poses: neutral→None, smile→SMILE, surprise→SURPRISE, and open-mouth-smile-without-brow-raise→SMILE (not SURPRISE) — all correct
+- Full pipeline imports; Face Mesh loads; `FaceDetector.detect()` on a blank frame returns `[]`
+- NOT yet verified: live webcam expression recognition + FPS impact of running both models per frame (requires user at the camera). Run `python main.py`, smile / act surprised, confirm each logs; watch the rolling FPS line
+
+**Known issues:**
+- Heuristic thresholds (`SMILE_LIFT_MIN`, `MOUTH_OPEN_MIN`, `BROW_RAISE_MIN`, `_CONF_SPAN`) are untuned against a real face; adjust after live testing
+- Both MediaPipe models now run every frame; if measured FPS drops badly, add even/odd frame alternation (spec §Performance) — deferred until FPS demands it, not added speculatively
+
+**Decisions made:**
+- Face confidence is heuristic-derived (how far the measurement sits past its threshold, clamped [0,1]) — Face Mesh gives no classification score, unlike Hands' handedness score; documented honestly in the module
+- Landmark math kept local to `face_detector.py` per the architecture rule (detectors own their heuristics; `utils` untouched)
+- No even/odd frame alternation yet — only add if live FPS demands it
+
+**Next step:**
+- Session 4 — `gesture_manager.py`: per-event state machine (N=5 stable frames to fire, edge-triggered once, re-arm after N absent frames), hand > face priority, single `event_triggered(event, confidence)` signal
 
 <!-- Template for each session:
 

@@ -1,9 +1,10 @@
 """Webcam capture worker.
 
 Owns cv2.VideoCapture entirely on a background QThread: reads frames,
-downscales them to 640x480, runs hand detection, and emits frames and
-detections via pyqtSignal. Logs a rolling FPS average once per second. Never
-touches the UI directly.
+downscales them to 640x480, runs hand and face detection, and emits frames and
+detections via pyqtSignal. Hand detections come first in the list (hands beat
+faces in priority — see gesture_manager, Session 4). Logs a rolling FPS average
+once per second. Never touches the UI directly.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import cv2
 import numpy as np
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from face_detector import FaceDetector
 from hand_detector import HandDetector
 from utils import FPSCounter
 
@@ -52,6 +54,7 @@ class CameraWorker(QThread):
 
         # MediaPipe objects must be created and used on one thread — this one.
         hand_detector = HandDetector()
+        face_detector = FaceDetector()
         self._running = True
         last_fps_log = time.monotonic()
         last_logged: str | None = None
@@ -66,7 +69,8 @@ class CameraWorker(QThread):
                 self._fps.tick()
                 self.frame_ready.emit(frame)
 
-                detections = hand_detector.detect(frame)
+                # Hands first: they win priority over faces (see gesture_manager).
+                detections = hand_detector.detect(frame) + face_detector.detect(frame)
                 self.detections.emit(detections)
                 last_logged = self._log_detections(detections, last_logged)
 
@@ -76,22 +80,24 @@ class CameraWorker(QThread):
                     last_fps_log = now
         finally:
             hand_detector.close()
+            face_detector.close()
             capture.release()
 
     @staticmethod
     def _log_detections(
         detections: list[tuple[str, float]], last_logged: str | None
     ) -> str | None:
-        """Log a detection only when the gesture changes, to keep the console readable.
+        """Log a detection only when the top event changes, to keep the console readable.
 
-        This is change-detection for legibility, NOT the debounce state machine —
-        that (N-frame stability + edge-triggering) arrives in Session 4.
+        Reports the highest-priority detection (hands sort before faces). This is
+        change-detection for legibility, NOT the debounce state machine — that
+        (N-frame stability + edge-triggering) arrives in Session 4.
         """
         current = detections[0][0] if detections else None
         if current == last_logged:
             return last_logged
         if current is not None:
-            logger.info("HAND detected: %s conf=%.2f", current, detections[0][1])
+            logger.info("detected: %s conf=%.2f", current, detections[0][1])
         return current
 
     def stop(self, timeout_ms: int = 2000) -> None:
